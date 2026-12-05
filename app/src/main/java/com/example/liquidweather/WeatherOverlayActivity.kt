@@ -103,8 +103,8 @@ class WeatherOverlayActivity : ComponentActivity() {
         private const val EXTRA_WIDGET_WIDTH_DP = "com.example.liquidweather.extra.WIDGET_WIDTH_DP"
         private const val EXTRA_WIDGET_HEIGHT_DP = "com.example.liquidweather.extra.WIDGET_HEIGHT_DP"
 
-        /** 블러 반경(px). 클수록 더 뿌옇게 보입니다. */
-        private const val BLUR_RADIUS_PX = 80
+        /** 블러 반경(px). 클수록 더 뿌옇게 보입니다. 카드 뒤 글자가 뚜렷이 읽히지 않도록 충분히 높게 잡습니다. */
+        private const val BLUR_RADIUS_PX = 110
 
         /** 위젯(Glance)과 앱 화면이 함께 쓰는 인텐트 생성기. */
         fun createIntent(

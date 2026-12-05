@@ -134,15 +134,17 @@ fun WeatherOverlayScreen(
         val currentHeight = lerp(startBounds.height, endHeightPx, progress).coerceAtLeast(1f)
         val cornerRadiusDp = lerp(26f, 32f, progress)
 
-        // 1) 뒤쪽 스크림 — 홈 화면이 비쳐 보이도록 아주 옅게만 깔립니다.
+        // 1) 뒤쪽 스크림 — 뒤에 남아 있는 앱/홈 화면의 글자가 카드 위로 뚫고 나오지 않도록
+        //    충분히 어둡게(약 62~80% 불투명) 깝니다. 카드 뒤 텍스트 가독성의 1차 방벽입니다.
         Box(
             modifier = Modifier
                 .matchParentSize()
                 .background(
                     Brush.verticalGradient(
                         listOf(
-                            Color(0xFF070B16).copy(alpha = 0.26f * progress),
-                            Color(0xFF04060D).copy(alpha = 0.42f * progress),
+                            Color(0xFF0A101C).copy(alpha = 0.68f * progress),
+                            Color(0xFF090E1A).copy(alpha = 0.74f * progress),
+                            Color(0xFF04060D).copy(alpha = 0.82f * progress),
                         ),
                     ),
                 )
@@ -652,7 +654,9 @@ private fun GlassSubCard(
 }
 
 /**
- * 리퀴드 글라스 표면: 반투명 대각선 그라데이션 + 좌상단 라디얼 하이라이트 + 1dp 스펙큘러 테두리.
+ * 리퀴드 글라스 표면(다크 틴트): 불투명도 85~90% 의 짙은 네이비 유리 바탕 위에
+ * 상단 화이트 광택과 1dp 스펙큘러 테두리를 얹어, 유리 질감은 살리면서
+ * 카드 뒤에 비치는 글자가 내용과 겹쳐 보이지 않게 합니다.
  * (홈 화면의 실제 블러는 Activity 창에서 처리하고, 여기서는 유리 질감만 그립니다.)
  */
 @Composable
@@ -665,33 +669,48 @@ private fun Modifier.glassSurface(cornerRadiusDp: Float): Modifier {
     return this
         .clip(shape)
         .drawWithContent {
+            // 1) 다크 리퀴드 글라스 바탕 (약 85~90% 불투명)
             drawRoundRect(
                 brush = Brush.linearGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = 0.34f),
-                        Color.White.copy(alpha = 0.10f),
-                        Color.White.copy(alpha = 0.18f),
+                        Color(0xE6121B2E),
+                        Color(0xD91B263B),
+                        Color(0xE6111726),
                     ),
                     start = Offset.Zero,
                     end = Offset(size.width, size.height),
                 ),
                 cornerRadius = CornerRadius(radiusPx, radiusPx),
             )
+            // 2) 상단 화이트 광택(유리 반사)
+            drawRoundRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.18f),
+                        Color.White.copy(alpha = 0.04f),
+                        Color.Transparent,
+                    ),
+                    startY = 0f,
+                    endY = size.height.coerceAtLeast(1f) * 0.55f,
+                ),
+                cornerRadius = CornerRadius(radiusPx, radiusPx),
+            )
             drawRoundRect(
                 brush = Brush.radialGradient(
-                    colors = listOf(Color.White.copy(alpha = 0.30f), Color.Transparent),
+                    colors = listOf(Color.White.copy(alpha = 0.20f), Color.Transparent),
                     center = Offset(size.width * 0.22f, 0f),
                     radius = size.width.coerceAtLeast(1f) * 0.95f,
                 ),
                 cornerRadius = CornerRadius(radiusPx, radiusPx),
             )
             drawContent()
+            // 3) 얇은 유리 테두리
             drawRoundRect(
                 brush = Brush.linearGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = 0.55f),
-                        Color.White.copy(alpha = 0.05f),
-                        Color.White.copy(alpha = 0.28f),
+                        Color.White.copy(alpha = 0.35f),
+                        Color.White.copy(alpha = 0.12f),
+                        Color.White.copy(alpha = 0.35f),
                     ),
                     start = Offset.Zero,
                     end = Offset(size.width, size.height),

@@ -4,6 +4,8 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -16,6 +18,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,22 +43,43 @@ import kotlinx.coroutines.launch
  */
 class MainActivity : ComponentActivity() {
 
+    /**
+     * 화면이 다시 앞으로 나올 때마다(= 오버레이에서 돌아올 때) 증가하는 신호.
+     * 확장 오버레이가 떠 있는 동안 이 화면의 안내 문구가 비쳐 보이지 않도록 깔아 둔
+     * 커튼을 걷는 데 씁니다.
+     */
+    private var resumeTick by mutableStateOf(0)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
             LiquidWeatherTheme {
-                HomeScreen()
+                HomeScreen(resumeTick = resumeTick)
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        resumeTick++
     }
 }
 
 @Composable
-private fun HomeScreen() {
+private fun HomeScreen(resumeTick: Int) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var cityKey by remember { mutableStateOf(WeatherPreferences.cityKey(context)) }
+
+    // 확장 오버레이로 넘어가는 동안에는 이 화면 위에 어두운 커튼을 덮어,
+    // 뒤에 있는 제목·버튼·안내 문구가 유리 카드 위로 비쳐 보이지 않게 합니다.
+    val curtain = remember { Animatable(0f) }
+
+    LaunchedEffect(resumeTick) {
+        // 오버레이에서 돌아왔으면(또는 화면이 다시 보이면) 커튼을 걷습니다.
+        if (curtain.value > 0f) curtain.animateTo(0f, tween(200))
+    }
 
     Box(
         modifier = Modifier
@@ -116,9 +140,13 @@ private fun HomeScreen() {
 
             Button(
                 onClick = {
-                    context.startActivity(
-                        WeatherOverlayActivity.createIntent(context, cityKey),
-                    )
+                    // 잠깐 어둡게 덮어 뒤쪽 문구를 감춘 뒤, 카드가 자라나는 오버레이를 띄웁니다.
+                    scope.launch {
+                        curtain.animateTo(1f, tween(140))
+                        context.startActivity(
+                            WeatherOverlayActivity.createIntent(context, cityKey),
+                        )
+                    }
                 },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = Color.White.copy(alpha = 0.18f),
@@ -172,6 +200,13 @@ private fun HomeScreen() {
                 lineHeight = 17.sp,
             )
         }
+
+        // 확장 오버레이가 떠 있는 동안( curtain 0→1 ) 이 화면을 덮는 커튼.
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .background(Color(0xFF05070E).copy(alpha = 0.94f * curtain.value)),
+        )
     }
 }
 
