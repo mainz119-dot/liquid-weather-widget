@@ -1,0 +1,40 @@
+<resources>
+
+    <!-- 앱 기본 테마 (Compose 전용, AppCompat 미사용) -->
+    <style name="Theme.LiquidWeather" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/app_background</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <item name="android:windowActionModeOverlay">true</item>
+    </style>
+
+    <!--
+      확장 오버레이 액티비티 테마.
+      - windowIsTranslucent + 투명 windowBackground 로 뒤의 홈 화면이 그대로 비칩니다.
+      - windowAnimationStyle 을 "애니메이션 없음"으로 지정해 시스템 전환 효과를 끕니다.
+        (위젯 위치에서 자체 스프링 모핑이 시작되도록 하기 위함)
+    -->
+    <style name="Theme.LiquidWeather.Overlay" parent="Theme.LiquidWeather">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowIsFloating">false</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowDisablePreview">true</item>
+        <item name="android:windowAnimationStyle">@style/Animation.LiquidWeather.None</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+
+    <!-- 액티비티 열기/닫기 전환 애니메이션을 모두 없앤 스타일 -->
+    <style name="Animation.LiquidWeather.None" parent="@android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@null</item>
+        <item name="android:activityOpenExitAnimation">@null</item>
+        <item name="android:activityCloseEnterAnimation">@null</item>
+        <item name="android:activityCloseExitAnimation">@null</item>
+    </style>
+
+</resources>

@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">리퀴드 글라스 날씨</string>
+    <string name="widget_label">리퀴드 글라스 날씨</string>
+    <string name="widget_description">아이콘과 현재 기온만 담은 리퀴드 글라스 위젯. 탭하면 상세 날씨가 유리 카드로 펼쳐집니다.</string>
+</resources>

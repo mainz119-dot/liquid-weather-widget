@@ -1,0 +1,123 @@
+package com.example.liquidweather
+
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.Bundle
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.remember
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import com.example.liquidweather.ui.LiquidWeatherTheme
+import com.example.liquidweather.ui.WeatherOverlayScreen
+
+/**
+ * 위젯을 탭하면 열리는 투명 액티비티.
+ *
+ * 1) 시스템 전환 애니메이션을 끄고(테마 + overrideActivityTransition)
+ * 2) 위젯의 sourceBounds 위치에서 시작해
+ * 3) Jetpack Compose 로 그린 유리 카드가 스프링으로 커지며 상세 화면이 됩니다.
+ * 4) 카드를 다시 탭하거나 뒤로 가면 원래 위젯 크기로 줄어든 뒤 finish() 합니다.
+ */
+class WeatherOverlayActivity : ComponentActivity() {
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        val cityKey = intent.getStringExtra(EXTRA_CITY_KEY) ?: WeatherPreferences.cityKey(this)
+        val widgetWidthDp = intent.getFloatExtra(EXTRA_WIDGET_WIDTH_DP, 0f)
+        val widgetHeightDp = intent.getFloatExtra(EXTRA_WIDGET_HEIGHT_DP, 0f)
+        val widgetSize = if (widgetWidthDp > 0f && widgetHeightDp > 0f) {
+            DpSize(widgetWidthDp.dp, widgetHeightDp.dp)
+        } else {
+            null
+        }
+
+        // Launcher 가 위젯 클릭 PendingIntent 에 넣어 주는 화면 좌표.
+        val sourceBounds = intent.sourceBounds?.let { bounds ->
+            Rect(
+                bounds.left.toFloat(),
+                bounds.top.toFloat(),
+                bounds.right.toFloat(),
+                bounds.bottom.toFloat(),
+            )
+        }
+
+        enableEdgeToEdge()
+        applyNoTransition(open = true)
+        window.setDimAmount(0f)
+        applyWindowBlur()
+
+        setContent {
+            LiquidWeatherTheme {
+                WeatherOverlayScreen(
+                    // 시안과 동일한 샘플 데이터를 즉시 그립니다.
+                    // (실시간 API 를 쓰려면 WeatherRepository.snapshot() 을 produceState 로 감싸세요.)
+                    weather = remember(cityKey) { WeatherRepository.sampleSnapshot(cityKey) },
+                    sourceBoundsPx = sourceBounds,
+                    widgetSize = widgetSize,
+                    onFinish = { finishWithoutTransition() },
+                )
+            }
+        }
+    }
+
+    /**
+     * Android 12(API 31)+ 에서 홈 화면이 실제로 흐려 보이는 백그라운드 블러.
+     * 기기/런처가 크로스 윈도우 블러를 지원하지 않으면 조용히 넘어갑니다(스크림만 남음).
+     */
+    private fun applyWindowBlur() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+        val blurEnabled = runCatching { windowManager.isCrossWindowBlurEnabled }.getOrDefault(false)
+        if (blurEnabled) {
+            window.setBackgroundBlurRadius(BLUR_RADIUS_PX)
+        }
+    }
+
+    private fun applyNoTransition(open: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            overrideActivityTransition(
+                if (open) Activity.OVERRIDE_TRANSITION_OPEN else Activity.OVERRIDE_TRANSITION_CLOSE,
+                0,
+                0,
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            overridePendingTransition(0, 0)
+        }
+    }
+
+    private fun finishWithoutTransition() {
+        applyNoTransition(open = false)
+        finish()
+    }
+
+    companion object {
+        private const val EXTRA_CITY_KEY = "com.example.liquidweather.extra.CITY_KEY"
+        private const val EXTRA_WIDGET_WIDTH_DP = "com.example.liquidweather.extra.WIDGET_WIDTH_DP"
+        private const val EXTRA_WIDGET_HEIGHT_DP = "com.example.liquidweather.extra.WIDGET_HEIGHT_DP"
+
+        /** 블러 반경(px). 클수록 더 뿌옇게 보입니다. */
+        private const val BLUR_RADIUS_PX = 80
+
+        /** 위젯(Glance)과 앱 화면이 함께 쓰는 인텐트 생성기. */
+        fun createIntent(
+            context: Context,
+            cityKey: String,
+            widgetSize: DpSize? = null,
+        ): Intent = Intent(context, WeatherOverlayActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            putExtra(EXTRA_CITY_KEY, cityKey)
+            if (widgetSize != null) {
+                putExtra(EXTRA_WIDGET_WIDTH_DP, widgetSize.width.value)
+                putExtra(EXTRA_WIDGET_HEIGHT_DP, widgetSize.height.value)
+            }
+        }
+    }
+}
