@@ -8,6 +8,3 @@
 .externalNativeBuild
 .cxx
 local.properties
-
-# .github/workflows 는 GitHub App workflows 권한이 없어 웹에서 한 번 추가합니다.
-.github/workflows/

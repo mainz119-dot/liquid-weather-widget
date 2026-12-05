@@ -1,6 +1,6 @@
 # 리퀴드 글라스 날씨 위젯 (Android · Kotlin · Jetpack Compose · Glance)
 
-승인된 웹 시안 [`mini-apps/liquid-weather-widget/index.html`](../mini-apps/liquid-weather-widget/index.html)의
+승인된 웹 시안(리퀴드 글라스 날씨 위젯 시안, `mini-apps/liquid-weather-widget/index.html`)의
 디자인과 동작을 안드로이드 네이티브로 옮긴 프로젝트입니다.
 
 | 홈 화면 위젯 (축소) | 탭 → 확장 (모핑) |
@@ -28,6 +28,8 @@
 
 > GitHub Actions 로 빌드하려면 `.github/workflows/build-apk.yml` 이 `main` 브랜치 push 시
 > 자동 실행되고, `app-debug-apk` 아티팩트로 APK 를 내려받을 수 있습니다.
+> (`ci/build-apk.yml` 은 같은 워크플로우의 사본입니다. Pickle GitHub App 토큰에는 `workflows`
+> 권한이 없어서, 이 파일은 저장소 웹 화면에서 한 번 커밋해 두었습니다.)
 
 ## 2. 요구사항 → 구현 파일
 
@@ -53,7 +55,8 @@
 android-liquid-weather-widget/
 ├─ settings.gradle.kts · build.gradle.kts · gradle.properties
 ├─ gradlew · gradlew.bat · gradle/wrapper/
-├─ .github/workflows/build-apk.yml
+├─ .github/workflows/build-apk.yml   (GitHub Actions: assembleDebug → APK 아티팩트)
+├─ ci/build-apk.yml                  (워크플로우 사본)
 └─ app/
    ├─ build.gradle.kts            (minSdk 26, targetSdk 35, Compose + Glance 1.1.1)
    ├─ proguard-rules.pro
