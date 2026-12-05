@@ -31,11 +31,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -51,6 +54,7 @@ import com.example.liquidweather.DailyForecast
 import com.example.liquidweather.HourlyForecast
 import com.example.liquidweather.WeatherRepository
 import com.example.liquidweather.WeatherSnapshot
+import android.view.View
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -60,6 +64,11 @@ import kotlin.math.roundToInt
  * - 출발: 위젯이 놓여 있던 화면 좌표([sourceBoundsPx])
  * - 도착: 화면 좌우 16dp 여백의 큰 유리 카드
  * - 그 사이를 spring(dampingRatio = 0.78f, stiffness = 320f) 로 이어 붙입니다.
+ *
+ * 닫을 때는 위젯 자리로 정확히 돌아가야 합니다. 런처가 [sourceBoundsPx] 를 주지 않으면
+ * (또는 빈 값·화면 밖 값을 주면) 엉뚱한 곳으로 이동하지 않고, 카드가 있던 자리에서
+ * 0.86배로 줄며 페이드 아웃합니다. 이동하는 경우에도 마지막 구간에서 사라져
+ * 홈 화면 위젯과 겹쳐 '두 개'로 보이는 잔상이 남지 않습니다.
  *
  * 카드 안의 내용은 "최종 크기"로 한 번만 배치하고, 카드의 클립 영역만 커지면서
  * 아래쪽 상세 정보가 자연스럽게 드러납니다(글자가 다시 흐르지 않아 모핑이 매끄럽습니다).
@@ -72,9 +81,15 @@ fun WeatherOverlayScreen(
     onFinish: () -> Unit,
 ) {
     val density = LocalDensity.current
+    val view = LocalView.current
     val expand = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     var closing by remember { mutableStateOf(false) }
+
+    // 런처가 넣어 주는 sourceBounds 는 '화면 절대 좌표'이고, 카드 위치는 Compose 로컬 좌표입니다.
+    // Compose 루트가 화면에서 시작하는 지점을 실제로 재서 그 차이를 빼야 위젯 자리와 맞습니다.
+    // (enableEdgeToEdge / 상태바 인셋 구성이 달라도 자동으로 보정됩니다.)
+    var composeOriginPx by remember(view) { mutableStateOf(view.screenLocationPx()) }
 
     val close: () -> Unit = {
         if (!closing) {
@@ -101,7 +116,15 @@ fun WeatherOverlayScreen(
 
     val progress = expand.value.coerceIn(0f, 1f)
 
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .onGloballyPositioned {
+                // 첫 레이아웃 뒤 실제 화면 위치로 한 번 더 맞춥니다.
+                val origin = view.screenLocationPx()
+                if (origin != composeOriginPx) composeOriginPx = origin
+            },
+    ) {
         val screenWidthPx = constraints.maxWidth.toFloat()
         val screenHeightPx = constraints.maxHeight.toFloat()
         val topInset = WindowInsets.statusBars.getTop(density).toFloat()
@@ -113,26 +136,44 @@ fun WeatherOverlayScreen(
         val targetTop = topInset + marginPx
         val maxHeightPx = (screenHeightPx - targetTop - bottomInset - marginPx).coerceAtLeast(220f)
 
-        // 위젯의 실제 위치(Launcher 가 넣어 주는 sourceBounds). 없으면 넘겨받은 위젯 크기로
-        // 화면 왼쪽 위(같은 여백)에 있다고 가정해 같은 애니메이션을 재생합니다.
-        val startBounds = remember(sourceBoundsPx, widgetSize, targetWidthPx, maxHeightPx) {
-            sourceBoundsPx ?: run {
-                val width = (widgetSize?.width?.let { with(density) { it.toPx() } }
-                    ?: with(density) { 162.dp.toPx() }).coerceAtMost(targetWidthPx)
-                val height = (widgetSize?.height?.let { with(density) { it.toPx() } }
-                    ?: with(density) { 58.dp.toPx() }).coerceAtMost(maxHeightPx)
-                Rect(targetLeft, targetTop, targetLeft + width, targetTop + height)
-            }
-        }
-
         var contentHeight by remember { mutableStateOf(0) }
         val endHeightPx = if (contentHeight > 0) contentHeight.toFloat() else maxHeightPx * 0.85f
 
-        val currentLeft = lerp(startBounds.left, targetLeft, progress)
-        val currentTop = lerp(startBounds.top, targetTop, progress)
-        val currentWidth = lerp(startBounds.width, targetWidthPx, progress).coerceAtLeast(1f)
-        val currentHeight = lerp(startBounds.height, endHeightPx, progress).coerceAtLeast(1f)
-        val cornerRadiusDp = lerp(26f, 32f, progress)
+        // 위젯의 실제 위치(런처가 넣어 주는 sourceBounds)를 Compose 로컬 좌표로 변환합니다.
+        // null / 폭·높이 0 / 화면 밖 값이면 믿지 않고 null 로 두어, 엉뚱한 곳으로
+        // 줄어들며 원래 위젯과 겹쳐 '두 개'처럼 보이는 일을 막습니다.
+        val anchorBounds: Rect? = remember(
+            sourceBoundsPx, composeOriginPx, screenWidthPx, screenHeightPx,
+        ) {
+            sourceBoundsPx
+                ?.translate(-composeOriginPx.x.toFloat(), -composeOriginPx.y.toFloat())
+                ?.takeIf { rect ->
+                    rect.width > 1f && rect.height > 1f &&
+                        rect.width <= screenWidthPx * 1.1f &&
+                        rect.height <= screenHeightPx * 1.1f &&
+                        rect.center.x in 0f..screenWidthPx &&
+                        rect.center.y in 0f..screenHeightPx
+                }
+        }
+        val anchored = anchorBounds != null
+
+        val currentLeft = anchorBounds?.let { lerp(it.left, targetLeft, progress) } ?: targetLeft
+        val currentTop = anchorBounds?.let { lerp(it.top, targetTop, progress) } ?: targetTop
+        val currentWidth = anchorBounds
+            ?.let { lerp(it.width, targetWidthPx, progress) }
+            ?.coerceAtLeast(1f)
+            ?: targetWidthPx
+        val currentHeight = anchorBounds
+            ?.let { lerp(it.height, endHeightPx, progress) }
+            ?.coerceAtLeast(1f)
+            ?: endHeightPx
+        val cornerRadiusDp = if (anchored) lerp(26f, 32f, progress) else 32f
+
+        // 위젯 자리로 되돌아가는 경우: 도착 직전에 부드럽게 사라져 실제 위젯 위에 겹친
+        // 가짜 카드가 남지 않습니다. sourceBounds 가 없으면 이동하지 않고, 카드 중앙을
+        // 기준으로 0.86배까지 줄이면서 사라집니다(엉뚱한 곳으로 튀지 않음).
+        val cardAlpha = if (anchored && !closing) 1f else smoothstep(0f, 0.45f, progress)
+        val cardScale = if (anchored) 1f else lerp(0.86f, 1f, progress)
 
         // 1) 뒤쪽 스크림 — 뒤에 남아 있는 앱/홈 화면의 글자가 카드 위로 뚫고 나오지 않도록
         //    충분히 어둡게(약 62~80% 불투명) 깝니다. 카드 뒤 텍스트 가독성의 1차 방벽입니다.
@@ -162,6 +203,12 @@ fun WeatherOverlayScreen(
                     width = with(density) { currentWidth.toDp() },
                     height = with(density) { currentHeight.toDp() },
                 )
+                .graphicsLayer {
+                    alpha = cardAlpha
+                    scaleX = cardScale
+                    scaleY = cardScale
+                    transformOrigin = TransformOrigin.Center
+                }
                 .glassSurface(cornerRadiusDp = cornerRadiusDp)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
@@ -184,7 +231,11 @@ fun WeatherOverlayScreen(
             }
 
             // 축소 상태에서 위젯과 똑같이 보이는 "아이콘 + 기온" 만 먼저 보여 주고 서서히 사라집니다.
-            CompactHero(weather = weather, expand = progress, startBounds = startBounds)
+            // 아이콘·글자 크기는 위젯 크기에서 계산해, 이동 중에도 위젯과 같은 모습을 유지합니다.
+            val heroHeight = widgetSize?.height
+                ?: anchorBounds?.let { with(density) { it.height.toDp() } }
+                ?: 58.dp
+            CompactHero(weather = weather, expand = progress, baseHeight = heroHeight)
         }
     }
 }
@@ -193,15 +244,13 @@ fun WeatherOverlayScreen(
 private fun CompactHero(
     weather: WeatherSnapshot,
     expand: Float,
-    startBounds: Rect,
+    baseHeight: Dp,
 ) {
     val heroAlpha = 1f - smoothstep(0.12f, 0.42f, expand)
     if (heroAlpha <= 0.01f) return
 
-    val density = LocalDensity.current
-    val startHeightDp = with(density) { startBounds.height.toDp() }
-    val iconSize = (startHeightDp * 0.58f).coerceIn(18.dp, 64.dp)
-    val temperatureSp = (startHeightDp.value * 0.52f).coerceIn(14f, 48f).sp
+    val iconSize = (baseHeight * 0.58f).coerceIn(18.dp, 64.dp)
+    val temperatureSp = (baseHeight.value * 0.52f).coerceIn(14f, 48f).sp
     val scale = 1f + 0.16f * expand
 
     Row(
@@ -735,6 +784,13 @@ private fun AirGrade.tint(): Color = when (this) {
     AirGrade.MODERATE -> Color(0xFF34D399)
     AirGrade.BAD -> Color(0xFFFBBF24)
     AirGrade.VERY_BAD -> Color(0xFFFB7185)
+}
+
+/** Compose 루트 View 가 화면에서 시작하는 지점(절대 px). sourceBounds 변환에 사용. */
+private fun View.screenLocationPx(): IntOffset {
+    val location = IntArray(2)
+    getLocationOnScreen(location)
+    return IntOffset(location[0], location[1])
 }
 
 /** 0..1 사이를 부드럽게 보간(양 끝에서 미분이 0). 등장/퇴장 페이드에 사용. */

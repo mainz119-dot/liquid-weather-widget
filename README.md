@@ -38,7 +38,7 @@
 | 축소 위젯: 아이콘 + 기온만, 크기에 딱 맞춰 | `WeatherGlanceWidget.kt` (`SizeMode.Exact` + `LocalSize` 로 아이콘/글자 크기 계산) |
 | 리퀴드 글라스 배경 (26dp 라운드, 반투명 그라데이션 + 스펙큘러 테두리) | `res/drawable/widget_glass_bg.xml` (그라데이션 + 상단 하이라이트 + 1dp 테두리 3겹) |
 | 위젯 탭 → 오버레이 + 시스템 전환 애니메이션 제거 | `WeatherGlanceWidget.kt` 의 `actionStartActivity(intent)`, `themes.xml` 의 `Animation.LiquidWeather.None`, `WeatherOverlayActivity.applyNoTransition()` |
-| 위젯 `sourceBounds` 에서 스프링 모핑 시작 | `WeatherOverlayActivity` 가 `intent.sourceBounds` 를 읽어 `WeatherOverlayScreen(sourceBoundsPx = …)` 로 전달 (없으면 위젯 크기로 대체) |
+| 위젯 `sourceBounds` 에서 스프링 모핑 시작 | `WeatherOverlayActivity` 가 `intent.sourceBounds` 를 읽어 `WeatherOverlayScreen(sourceBoundsPx = …)` 로 전달. 화면 쪽에서 Compose 루트의 실제 화면 좌표를 빼 로컬 좌표로 변환하고, 없거나 빈 값이면 이동 없이 제자리에서 0.86배 축소 + 페이드 아웃 |
 | 투명 액티비티 + 실제 배경 블러 (API 31+) | `Theme.LiquidWeather.Overlay` (`windowIsTranslucent`, 투명 `windowBackground`) + `window.setBackgroundBlurRadius()` / `FLAG_BLUR_BEHIND` |
 | `spring(dampingRatio = 0.78f, stiffness = 320f)` 모핑 | `WeatherOverlayScreen.kt` (`Animatable` + `spring(...)`) |
 | 상세: 상단 아이콘/기온 + 지역·상태·최고최저 | `WeatherOverlayScreen.kt` → `WeatherCardContent` |
@@ -98,7 +98,9 @@ android-liquid-weather-widget/
 - **위젯 배경의 실시간 블러**: `RemoteViews` 는 backdrop blur 를 지원하지 않습니다.
   위젯은 반투명 그라데이션 + 하이라이트로 유리 질감을 내고, 실제 홈 화면 블러는
   오버레이 액티비티(API 31+)에서 `setBackgroundBlurRadius` 로 처리합니다.
-- **`sourceBounds`**: 위젯 클릭 시 런처가 넣어 주는 값입니다. 런처에 따라 없을 수 있어
-  그때는 위젯 크기를 사용해 화면 왼쪽 위 같은 여백에서 시작합니다.
+- **`sourceBounds`**: 위젯 클릭 시 런처가 넣어 주는 화면 절대 좌표입니다. 삼성 One UI 처럼
+  넣어 주지 않는 런처도 있어서, 그때는(null / 빈 Rect / 화면 밖 값) 카드를 엉뚱한 곳으로
+  옮기지 않고 있던 자리에서 줄이며 닫습니다. 값이 있어도 도착 직전에 페이드 아웃해
+  홈 화면 위젯과 겹쳐 '두 개'로 보이지 않습니다.
 - 블러는 기기/런처가 크로스 윈도우 블러를 켠 경우에만 보입니다(아니면 스크림만).
 - 폰트는 시스템 기본입니다. Pretendard 를 쓰려면 `res/font/` 에 추가하세요.

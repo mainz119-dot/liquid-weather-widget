@@ -43,6 +43,7 @@ import kotlin.math.min
  * 시안 그대로 "날씨 아이콘 + 현재 기온(9°)" 만, 위젯 크기에 맞춰 가운데에 배치합니다.
  * 배경은 res/drawable/widget_glass_bg.xml (반투명 그라데이션 + 스펙큘러 테두리, 26dp 라운드).
  * 탭하면 [WeatherOverlayActivity] 가 열리고, 위젯의 sourceBounds 위치에서 스프링 모핑이 시작됩니다.
+ * (런처가 sourceBounds 를 주지 않으면 카드가 있던 자리에서 줄며 사라집니다.)
  */
 class WeatherGlanceWidget : GlanceAppWidget() {
 
@@ -75,7 +76,8 @@ private fun WeatherWidgetContent(context: Context, weather: WeatherSnapshot) {
     val temperatureSp = min(height * 0.55f, width * 0.34f).coerceIn(14f, 44f).sp
     val gapDp = (height * 0.08f).coerceIn(2f, 10f).dp
 
-    // 탭 → 오버레이 액티비티. 위젯 크기를 함께 넘겨 sourceBounds 가 없을 때도 출발 위치를 맞춥니다.
+    // 탭 → 오버레이 액티비티. 런처가 sourceBounds 를 주지 않아도 위젯과 같은 모습으로
+    // 닫힐 수 있도록, 이 위젯의 실제 크기(LocalSize)를 함께 넘깁니다.
     val overlayIntent = remember(size, weather.city.key) {
         WeatherOverlayActivity.createIntent(
             context = context,

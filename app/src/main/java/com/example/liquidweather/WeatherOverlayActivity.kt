@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -39,6 +40,8 @@ class WeatherOverlayActivity : ComponentActivity() {
         }
 
         // Launcher 가 위젯 클릭 PendingIntent 에 넣어 주는 화면 좌표.
+        // 런처(특히 삼성 One UI)가 넣어 주지 않으면 null 이고, 빈 Rect(0,0,0,0) 로 올 수도
+        // 있습니다. 그런 값은 화면 쪽에서 걸러 내고 '제자리 페이드' 로 닫도록 넘깁니다.
         val sourceBounds = intent.sourceBounds?.let { bounds ->
             Rect(
                 bounds.left.toFloat(),
@@ -47,6 +50,10 @@ class WeatherOverlayActivity : ComponentActivity() {
                 bounds.bottom.toFloat(),
             )
         }
+        Log.d(
+            TAG,
+            "overlay start: sourceBounds=${intent.sourceBounds} sizeDp=${widgetSize?.width?.value}x${widgetSize?.height?.value}",
+        )
 
         enableEdgeToEdge()
         applyNoTransition(open = true)
@@ -99,6 +106,7 @@ class WeatherOverlayActivity : ComponentActivity() {
     }
 
     companion object {
+        private const val TAG = "WeatherOverlay"
         private const val EXTRA_CITY_KEY = "com.example.liquidweather.extra.CITY_KEY"
         private const val EXTRA_WIDGET_WIDTH_DP = "com.example.liquidweather.extra.WIDGET_WIDTH_DP"
         private const val EXTRA_WIDGET_HEIGHT_DP = "com.example.liquidweather.extra.WIDGET_HEIGHT_DP"
