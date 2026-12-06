@@ -42,6 +42,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
@@ -328,11 +329,11 @@ private fun WeatherCardContent(
                 letterSpacing = (-1.5).sp,
                 maxLines = 1,
             )
-            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.width(12.dp))
             Column(
                 horizontalAlignment = Alignment.End,
                 modifier = Modifier
-                    .widthIn(max = 160.dp)
+                    .weight(1f)
                     .graphicsLayer { alpha = detailAlpha },
             ) {
                 Text(
@@ -341,6 +342,7 @@ private fun WeatherCardContent(
                     fontWeight = FontWeight.Bold,
                     color = Color.White,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 weather.city.subtitle?.let { subtitle ->
                     Text(
@@ -349,6 +351,7 @@ private fun WeatherCardContent(
                         color = Color.White.copy(alpha = 0.55f),
                         modifier = Modifier.padding(top = 1.dp),
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 Text(
@@ -356,12 +359,15 @@ private fun WeatherCardContent(
                     fontSize = 13.sp,
                     color = Color.White.copy(alpha = 0.88f),
                     modifier = Modifier.padding(top = 3.dp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = "최고 ${weather.current.high}° · 최저 ${weather.current.low}°",
                     fontSize = 12.sp,
                     color = TextSecondary,
                     modifier = Modifier.padding(top = 2.dp),
+                    maxLines = 1,
                 )
             }
         }
@@ -450,6 +456,9 @@ private fun WeatherCardContent(
                 text = "현지 ${weather.localTimeLabel}",
                 fontSize = 11.sp,
                 color = Color.White.copy(alpha = 0.62f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
             )
             Text(
                 text = if (weather.fromCache) "저장된 값 · 연결 대기" else "다시 누르면 접혀요 ▴",
@@ -601,7 +610,7 @@ private fun HourlyStrip(hourly: List<HourlyForecast>) {
 private fun HourCell(item: HourlyForecast) {
     Column(
         modifier = Modifier
-            .width(58.dp)
+            .width(64.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(Color.White.copy(alpha = if (item.isNow) 0.20f else 0.08f))
             .border(
@@ -614,9 +623,10 @@ private fun HourCell(item: HourlyForecast) {
     ) {
         Text(
             text = item.label,
-            fontSize = 12.sp,
+            fontSize = 11.sp,
             color = Color.White.copy(alpha = 0.85f),
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
         Spacer(Modifier.height(6.dp))
         Image(
