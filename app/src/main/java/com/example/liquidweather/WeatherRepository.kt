@@ -1,148 +1,235 @@
 package com.example.liquidweather
 
 import android.content.Context
-import java.time.LocalDate
+import android.util.Log
+import java.time.DayOfWeek
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
+import java.util.Locale
 
 /**
  * 날씨 데이터 저장소.
  *
- * 지금은 시안(mini-apps/liquid-weather-widget/index.html)과 똑같은 샘플 데이터를 즉시 돌려주기 때문에
- * 앱을 설치하자마자 위젯과 확장 화면을 그대로 확인할 수 있습니다.
+ * 순서대로 시도합니다.
+ * 1) 방금(5분 이내) 받아 둔 메모리 값
+ * 2) 기기에 저장된 마지막 API 응답(5분 이내면 네트워크 없이 그대로)
+ * 3) Open-Meteo 실시간 요청 → 성공하면 원본 JSON 을 저장
+ * 4) 네트워크 실패 → 저장된 마지막 응답("저장된 데이터 · 12:45 기준")
+ * 5) 그것도 없으면 → 현재 날짜·시간으로 만든 예시 데이터
  *
- * 실제 API 연동으로 바꾸는 방법
- * ---------------------------------------------------------------
- * 1) [USE_LIVE_DATA] 를 true 로 바꿉니다.
- * 2) [OpenMeteoWeatherSource] 가 Open-Meteo(무료, API 키 불필요)로 현재/시간대별/주간 예보를 받아옵니다.
- *    - 기상청 단기예보로 바꾸려면 같은 [WeatherDataSource] 인터페이스를 구현한 클래스를 만들어 끼우면 됩니다.
- *      (공공데이터포털 1360000/VilageFcstInfoService_2f0/getVilageFcst, nx/ny 격자 좌표 필요)
- * 3) 대기질은 [AirKoreaSource] 에 공공데이터포털 서비스키를 넣으면 AirKorea 실측값을 씁니다.
- *    키가 없으면 샘플 대기질 값을 그대로 사용합니다.
- * 4) 네트워크 권한(INTERNET)은 AndroidManifest.xml 에 이미 선언되어 있습니다.
+ * 덕분에 비행기 모드나 지하철에서도 마지막 날씨가 그대로 보이고,
+ * 위젯/오버레이/앱 화면이 모두 같은 값을 씁니다.
  */
 object WeatherRepository {
 
-    /** true 로 바꾸면 실제 API(Open-Meteo)를 시도하고, 실패하면 샘플 데이터로 되돌아갑니다. */
-    const val USE_LIVE_DATA = false
+    private const val TAG = "WeatherRepository"
+    private const val FRESH_MS = 5 * 60 * 1000L
 
-    val cities: List<WeatherCity> = listOf(
-        WeatherCity(
-            key = "daegu",
-            displayName = "대구 달서구",
-            latitude = 35.8269,
-            longitude = 128.5146,
-            airQualityStation = "진천동 측정소",
-        ),
-        WeatherCity(
-            key = "dongtan",
-            displayName = "화성 동탄",
-            latitude = 37.2000,
-            longitude = 127.0700,
-            airQualityStation = "오산동 측정소",
-        ),
-    )
+    private val memory = mutableMapOf<String, Pair<WeatherSnapshot, Long>>()
+    private val lock = Any()
 
-    fun city(key: String): WeatherCity = cities.firstOrNull { it.key == key } ?: cities.first()
-
-    /**
-     * 위젯(Glance)에서 호출하는 진입점. 코루틴 안에서 안전하게 부를 수 있습니다.
-     */
+    /** 위젯이 도시를 지정하지 않고 부를 때 쓰는 기본 진입점. */
     suspend fun snapshot(
         context: Context? = null,
-        cityKey: String = WeatherPreferences.cityKey(context),
+        city: WeatherCity? = null,
+        force: Boolean = false,
     ): WeatherSnapshot {
-        val city = city(cityKey)
-        if (USE_LIVE_DATA) {
-            OpenMeteoWeatherSource.fetch(city)?.let { live -> return live }
+        val target = city ?: WeatherPreferences.selectedCity(context)
+        val key = target.key
+        val now = System.currentTimeMillis()
+
+        if (!force) {
+            synchronized(lock) { memory[key] }?.let { (cached, at) ->
+                if (now - at < FRESH_MS) return cached
+            }
         }
-        return sampleSnapshot(city.key)
+
+        // 최근에 받아 둔 원본이 있으면 네트워크를 쓰지 않고 바로 그립니다.
+        if (!force && context != null) {
+            WeatherPreferences.cachedPayload(context, key)?.let { payload ->
+                if (now - payload.savedAtMillis < FRESH_MS) {
+                    OpenMeteoWeatherSource.parse(
+                        city = target,
+                        forecastBody = payload.forecast,
+                        airBody = payload.air,
+                        savedAtMillis = payload.savedAtMillis,
+                        fromCache = true,
+                    )?.let { snapshot ->
+                        remember(key, snapshot, now)
+                        return snapshot
+                    }
+                }
+            }
+        }
+
+        // 실시간 요청
+        val raw = OpenMeteoWeatherSource.fetchRaw(target)
+        if (raw != null) {
+            val parsed = OpenMeteoWeatherSource.parse(
+                city = target,
+                forecastBody = raw.forecast,
+                airBody = raw.air,
+                savedAtMillis = now,
+                fromCache = false,
+            )
+            if (parsed != null) {
+                if (context != null) {
+                    WeatherPreferences.savePayload(
+                        context,
+                        key,
+                        WeatherPreferences.CachedPayload(raw.forecast, raw.air, now),
+                    )
+                }
+                remember(key, parsed, now)
+                return parsed
+            }
+        }
+
+        // 실패 → 저장된 마지막 응답
+        if (context != null) {
+            WeatherPreferences.cachedPayload(context, key)?.let { payload ->
+                OpenMeteoWeatherSource.parse(
+                    city = target,
+                    forecastBody = payload.forecast,
+                    airBody = payload.air,
+                    savedAtMillis = payload.savedAtMillis,
+                    fromCache = true,
+                )?.let { snapshot ->
+                    remember(key, snapshot, now)
+                    Log.w(TAG, "네트워크 실패로 저장된 데이터를 표시합니다.")
+                    return snapshot
+                }
+            }
+        }
+
+        // 실패 → 날짜가 맞는 예시 데이터 (절대 '토요일' 에 멈춰 있지 않습니다)
+        return sampleSnapshot(target)
     }
 
     /**
-     * 오버레이 화면이 즉시 그릴 때 쓰는 동기 샘플 데이터.
-     * (실시간 데이터를 쓰려면 오버레이에서도 [snapshot] 을 produceState 로 감싸면 됩니다.)
+     * 홈 화면 위젯(Glance)이 쓰는 값.
+     *
+     * Glance 는 방송 제한 시간이 짧아 네트워크를 기다릴 여유가 없습니다. 그래서 위젯은
+     * 메모리(30분) → 저장된 응답(나이 무관) → 예시 순으로 즉시 그리고,
+     * 실제 갱신은 30분 주기 WorkManager([WeatherRefreshWorker])가 맡습니다.
      */
-    fun sampleSnapshot(cityKey: String): WeatherSnapshot = when (cityKey) {
-        "dongtan" -> dongtanSample()
-        else -> daeguSample()
+    suspend fun snapshotForWidget(context: Context): WeatherSnapshot {
+        val city = WeatherPreferences.selectedCity(context)
+        val key = city.key
+        synchronized(lock) { memory[key] }?.let { (cached, at) ->
+            if (System.currentTimeMillis() - at < 30 * 60 * 1000L) return cached
+        }
+        WeatherPreferences.cachedPayload(context, key)?.let { payload ->
+            OpenMeteoWeatherSource.parse(
+                city = city,
+                forecastBody = payload.forecast,
+                airBody = payload.air,
+                savedAtMillis = payload.savedAtMillis,
+                fromCache = true,
+            )?.let { return it }
+        }
+        return sampleSnapshot(city)
+    }
+
+    /** 오버레이가 열리는 순간 바로 그릴 값. 네트워크를 기다리지 않습니다. */
+    fun quickSnapshot(context: Context?, city: WeatherCity): WeatherSnapshot {
+        val key = city.key
+        synchronized(lock) { memory[key] }?.let { return it.first }
+        if (context != null) {
+            WeatherPreferences.cachedPayload(context, key)?.let { payload ->
+                OpenMeteoWeatherSource.parse(
+                    city = city,
+                    forecastBody = payload.forecast,
+                    airBody = payload.air,
+                    savedAtMillis = payload.savedAtMillis,
+                    fromCache = true,
+                )?.let { return it }
+            }
+        }
+        return sampleSnapshot(city)
+    }
+
+    private fun remember(key: String, snapshot: WeatherSnapshot, at: Long) {
+        synchronized(lock) { memory[key] = snapshot to at }
     }
 
     // ---------------------------------------------------------------
-    // 샘플 데이터 (시안 index.html 의 WEATHER_DATA 와 동일)
+    // 예시 데이터 (네트워크·캐시가 모두 없을 때만)
     // ---------------------------------------------------------------
 
-    private fun daeguSample(): WeatherSnapshot {
-        val city = city("daegu")
+    fun sampleSnapshot(city: WeatherCity): WeatherSnapshot {
+        val now = LocalDateTime.now()
+        val today = now.toLocalDate()
+        val startHour = now.truncatedTo(ChronoUnit.HOURS)
+
+        val hourly = (0 until 10).map { offset ->
+            val time = startHour.plusHours(offset.toLong())
+            val label = when {
+                offset == 0 -> "지금"
+                time.toLocalDate() == today -> "${time.hour}시"
+                else -> "내일 ${time.hour}시"
+            }
+            HourlyForecast(
+                label = label,
+                temperature = 9 - offset / 3,
+                rainProbability = 20,
+                kind = WeatherKind.CLOUDY,
+                isNow = offset == 0,
+            )
+        }
+
+        val daily = (0 until 7).map { offset ->
+            val date = today.plusDays(offset.toLong())
+            val label = when (offset) {
+                0 -> "오늘"
+                1 -> "내일"
+                else -> weekdayChar(date.dayOfWeek)
+            }
+            DailyForecast(
+                label = label,
+                date = date,
+                low = 3 + offset / 2,
+                high = 11 + offset / 2,
+                rainProbability = 30,
+                kind = WeatherKind.PARTLY_CLOUDY,
+            )
+        }
+
+        val zoneName = city.timezone.ifBlank { java.util.TimeZone.getDefault().id }
+
         return WeatherSnapshot(
-            city = city,
+            city = city.copy(timezone = zoneName),
             current = CurrentWeather(
                 temperature = 9,
-                feelsLike = 9,
-                high = 13,
-                low = 5,
-                condition = "흐림 · 11시 비",
-                humidityPercent = 72,
-                rainProbabilityPercent = 98,
-                kind = WeatherKind.RAIN,
+                feelsLike = 7,
+                high = daily.first().high,
+                low = daily.first().low,
+                condition = "구름 조금 · 연결 대기",
+                humidityPercent = 60,
+                rainProbabilityPercent = 20,
+                kind = WeatherKind.PARTLY_CLOUDY,
             ),
-            airQuality = AirQuality(pm10 = 50, pm25 = 34, stationName = city.airQualityStation),
-            hourly = listOf(
-                HourlyForecast("지금", 9, 0, WeatherKind.CLOUDY, isNow = true),
-                HourlyForecast("11시", 9, 98, WeatherKind.RAIN),
-                HourlyForecast("12시", 9, 78, WeatherKind.RAIN),
-                HourlyForecast("13시", 8, 88, WeatherKind.RAIN),
-                HourlyForecast("15시", 9, 88, WeatherKind.RAIN),
-                HourlyForecast("18시", 10, 86, WeatherKind.RAIN),
-                HourlyForecast("21시", 13, 72, WeatherKind.DRIZZLE),
-                HourlyForecast("00시", 13, 74, WeatherKind.RAIN),
-            ),
-            daily = listOf(
-                DailyForecast("오늘", LocalDate.now(), 5, 13, 100, WeatherKind.RAIN),
-                DailyForecast("일", LocalDate.now().plusDays(1), 12, 14, 99, WeatherKind.HEAVY_RAIN),
-                DailyForecast("월", LocalDate.now().plusDays(2), 12, 15, 94, WeatherKind.RAIN),
-                DailyForecast("화", LocalDate.now().plusDays(3), 10, 13, 91, WeatherKind.RAIN),
-                DailyForecast("수", LocalDate.now().plusDays(4), 8, 10, 88, WeatherKind.RAIN),
-                DailyForecast("목", LocalDate.now().plusDays(5), 7, 10, 84, WeatherKind.DRIZZLE),
-                DailyForecast("금", LocalDate.now().plusDays(6), 7, 11, 68, WeatherKind.DRIZZLE),
-            ),
-            updatedLabel = "방금 전 업데이트",
+            airQuality = AirQuality(pm10 = 0, pm25 = 0, stationName = "Open-Meteo", available = false),
+            hourly = hourly,
+            daily = daily,
+            localTimeLabel = now.format(TIME_FORMAT),
+            timezoneLabel = zoneName,
+            updatedLabel = "오프라인 예시 데이터",
+            fromCache = true,
         )
     }
 
-    private fun dongtanSample(): WeatherSnapshot {
-        val city = city("dongtan")
-        return WeatherSnapshot(
-            city = city,
-            current = CurrentWeather(
-                temperature = 7,
-                feelsLike = 3,
-                high = 11,
-                low = 3,
-                condition = "비 · 체감 3°",
-                humidityPercent = 82,
-                rainProbabilityPercent = 94,
-                kind = WeatherKind.HEAVY_RAIN,
-            ),
-            airQuality = AirQuality(pm10 = 40, pm25 = 28, stationName = city.airQualityStation),
-            hourly = listOf(
-                HourlyForecast("지금", 7, 78, WeatherKind.RAIN, isNow = true),
-                HourlyForecast("12시", 7, 91, WeatherKind.RAIN),
-                HourlyForecast("13시", 7, 91, WeatherKind.HEAVY_RAIN),
-                HourlyForecast("15시", 9, 93, WeatherKind.HEAVY_RAIN),
-                HourlyForecast("17시", 10, 88, WeatherKind.RAIN),
-                HourlyForecast("20시", 10, 84, WeatherKind.RAIN),
-                HourlyForecast("23시", 11, 77, WeatherKind.RAIN),
-                HourlyForecast("03시", 10, 36, WeatherKind.CLOUDY),
-            ),
-            daily = listOf(
-                DailyForecast("오늘", LocalDate.now(), 3, 11, 100, WeatherKind.HEAVY_RAIN),
-                DailyForecast("일", LocalDate.now().plusDays(1), 10, 13, 96, WeatherKind.RAIN),
-                DailyForecast("월", LocalDate.now().plusDays(2), 10, 12, 95, WeatherKind.RAIN),
-                DailyForecast("화", LocalDate.now().plusDays(3), 8, 11, 94, WeatherKind.RAIN),
-                DailyForecast("수", LocalDate.now().plusDays(4), 5, 8, 92, WeatherKind.RAIN),
-                DailyForecast("목", LocalDate.now().plusDays(5), 4, 8, 88, WeatherKind.DRIZZLE),
-                DailyForecast("금", LocalDate.now().plusDays(6), 4, 10, 72, WeatherKind.DRIZZLE),
-            ),
-            updatedLabel = "방금 전 업데이트",
-        )
+    private fun weekdayChar(dayOfWeek: DayOfWeek): String = when (dayOfWeek) {
+        DayOfWeek.MONDAY -> "월"
+        DayOfWeek.TUESDAY -> "화"
+        DayOfWeek.WEDNESDAY -> "수"
+        DayOfWeek.THURSDAY -> "목"
+        DayOfWeek.FRIDAY -> "금"
+        DayOfWeek.SATURDAY -> "토"
+        DayOfWeek.SUNDAY -> "일"
     }
+
+    private val TIME_FORMAT: DateTimeFormatter =
+        DateTimeFormatter.ofPattern("M월 d일 (E) HH:mm", Locale.KOREAN)
 }

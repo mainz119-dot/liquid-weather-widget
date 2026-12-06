@@ -11,8 +11,8 @@ android {
         applicationId = "com.example.liquidweather"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "1.2.0"
     }
 
     buildTypes {
@@ -64,6 +64,9 @@ dependencies {
 
     // 홈 화면 위젯(Glance)
     implementation("androidx.glance:glance-appwidget:1.1.1")
+
+    // 위젯 30분 주기 자동 갱신
+    implementation("androidx.work:work-runtime-ktx:2.9.1")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

@@ -78,6 +78,9 @@ fun WeatherOverlayScreen(
     weather: WeatherSnapshot,
     sourceBoundsPx: Rect?,
     widgetSize: DpSize? = null,
+    refreshing: Boolean = false,
+    onRefresh: () -> Unit = {},
+    onOpenApp: () -> Unit = {},
     onFinish: () -> Unit,
 ) {
     val density = LocalDensity.current
@@ -226,6 +229,9 @@ fun WeatherOverlayScreen(
                         weather = weather,
                         expand = progress,
                         maxHeight = with(density) { maxHeightPx.toDp() },
+                        refreshing = refreshing,
+                        onRefresh = onRefresh,
+                        onOpenApp = onOpenApp,
                     )
                 }
             }
@@ -287,6 +293,9 @@ private fun WeatherCardContent(
     weather: WeatherSnapshot,
     expand: Float,
     maxHeight: Dp,
+    refreshing: Boolean = false,
+    onRefresh: () -> Unit = {},
+    onOpenApp: () -> Unit = {},
 ) {
     val contentAlpha = smoothstep(0.10f, 0.55f, expand)
     val detailAlpha = smoothstep(0.30f, 0.85f, expand)
@@ -322,14 +331,26 @@ private fun WeatherCardContent(
             Spacer(Modifier.weight(1f))
             Column(
                 horizontalAlignment = Alignment.End,
-                modifier = Modifier.graphicsLayer { alpha = detailAlpha },
+                modifier = Modifier
+                    .widthIn(max = 160.dp)
+                    .graphicsLayer { alpha = detailAlpha },
             ) {
                 Text(
                     text = weather.city.displayName,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color.White,
+                    maxLines = 1,
                 )
+                weather.city.subtitle?.let { subtitle ->
+                    Text(
+                        text = subtitle,
+                        fontSize = 10.sp,
+                        color = Color.White.copy(alpha = 0.55f),
+                        modifier = Modifier.padding(top = 1.dp),
+                        maxLines = 1,
+                    )
+                }
                 Text(
                     text = weather.current.condition,
                     fontSize = 13.sp,
@@ -345,7 +366,32 @@ private fun WeatherCardContent(
             }
         }
 
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(12.dp))
+        GlassDivider()
+        Spacer(Modifier.height(12.dp))
+
+        // ── 새로고침 / 도시 변경 ─────────────────────────────────────
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer { alpha = detailAlpha },
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            OverlayAction(
+                text = if (refreshing) "↻ 새로고침 중…" else "↻ 새로고침",
+                emphasis = false,
+                modifier = Modifier.weight(1f),
+                onClick = onRefresh,
+            )
+            OverlayAction(
+                text = "📍 도시 변경",
+                emphasis = true,
+                modifier = Modifier.weight(1f),
+                onClick = onOpenApp,
+            )
+        }
+
+        Spacer(Modifier.height(12.dp))
         GlassDivider()
         Spacer(Modifier.height(14.dp))
 
@@ -370,6 +416,7 @@ private fun WeatherCardContent(
                 value = weather.airQuality.pm10,
                 grade = weather.airQuality.pm10Grade,
                 fraction = weather.airQuality.pm10Fraction,
+                available = weather.airQuality.available,
                 expand = expand,
                 modifier = Modifier.weight(1f),
             )
@@ -378,6 +425,7 @@ private fun WeatherCardContent(
                 value = weather.airQuality.pm25,
                 grade = weather.airQuality.pm25Grade,
                 fraction = weather.airQuality.pm25Fraction,
+                available = weather.airQuality.available,
                 expand = expand,
                 modifier = Modifier.weight(1f),
             )
@@ -399,12 +447,12 @@ private fun WeatherCardContent(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "Weather · AirKorea",
+                text = "현지 ${weather.localTimeLabel}",
                 fontSize = 11.sp,
                 color = Color.White.copy(alpha = 0.62f),
             )
             Text(
-                text = "다시 누르면 접혀요 ▴",
+                text = if (weather.fromCache) "저장된 값 · 연결 대기" else "다시 누르면 접혀요 ▴",
                 fontSize = 11.sp,
                 color = Color.White.copy(alpha = 0.68f),
             )
@@ -436,6 +484,7 @@ private fun AirQualityCell(
     value: Int,
     grade: AirGrade,
     fraction: Float,
+    available: Boolean,
     expand: Float,
     modifier: Modifier = Modifier,
 ) {
@@ -448,14 +497,14 @@ private fun AirQualityCell(
         ) {
             Text(text = title, fontSize = 11.sp, color = TextSecondary)
             Text(
-                text = grade.label,
+                text = if (available) grade.label else "정보 없음",
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
-                color = tint,
+                color = if (available) tint else Color.White.copy(alpha = 0.55f),
                 modifier = Modifier
                     .clip(CircleShape)
-                    .background(tint.copy(alpha = 0.22f))
-                    .border(1.dp, tint.copy(alpha = 0.45f), CircleShape)
+                    .background((if (available) tint else Color.White).copy(alpha = 0.22f))
+                    .border(1.dp, (if (available) tint else Color.White).copy(alpha = 0.45f), CircleShape)
                     .padding(horizontal = 7.dp, vertical = 2.dp),
             )
         }
@@ -464,13 +513,13 @@ private fun AirQualityCell(
             verticalAlignment = Alignment.Bottom,
         ) {
             Text(
-                text = "$value",
+                text = if (available) "$value" else "—",
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
                 color = Color.White,
             )
             Text(
-                text = "µg/m³",
+                text = if (available) "µg/m³" else "",
                 fontSize = 11.sp,
                 color = TextSecondary,
                 modifier = Modifier.padding(start = 4.dp, bottom = 2.dp),
@@ -484,14 +533,49 @@ private fun AirQualityCell(
                 .clip(CircleShape)
                 .background(Color.White.copy(alpha = 0.18f)),
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .fillMaxWidth((fraction * expand).coerceIn(0f, 1f))
-                    .clip(CircleShape)
-                    .background(Brush.horizontalGradient(listOf(tint.copy(alpha = 0.85f), tint))),
-            )
+            if (available) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .fillMaxWidth((fraction * expand).coerceIn(0f, 1f))
+                        .clip(CircleShape)
+                        .background(Brush.horizontalGradient(listOf(tint.copy(alpha = 0.85f), tint))),
+                )
+            }
         }
+    }
+}
+
+/** 오버레이 카드 안의 "새로고침 / 도시 변경" 알약 버튼. */
+@Composable
+private fun OverlayAction(
+    text: String,
+    emphasis: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = modifier
+            .height(38.dp)
+            .clip(RoundedCornerShape(13.dp))
+            .background(Color.White.copy(alpha = if (emphasis) 0.22f else 0.12f))
+            .border(
+                1.dp,
+                Color.White.copy(alpha = if (emphasis) 0.42f else 0.24f),
+                RoundedCornerShape(13.dp),
+            )
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+            ) { onClick() },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = Color.White.copy(alpha = 0.95f),
+        )
     }
 }
 
@@ -806,7 +890,16 @@ private fun WeatherCardPreview() {
     LiquidWeatherTheme {
         Box(Modifier.fillMaxSize().background(Color(0xFF1E1B4B))) {
             WeatherCardContent(
-                weather = WeatherRepository.sampleSnapshot("daegu"),
+                weather = WeatherRepository.sampleSnapshot(
+                    com.example.liquidweather.WeatherCity.place(
+                        name = "화성 동탄",
+                        latitude = 37.1634,
+                        longitude = 127.1132,
+                        country = "대한민국",
+                        admin1 = "경기도",
+                        timezone = "Asia/Seoul",
+                    ),
+                ),
                 expand = 1f,
                 maxHeight = 1000.dp,
             )

@@ -10,8 +10,14 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.example.liquidweather.ui.LiquidWeatherTheme
@@ -24,13 +30,14 @@ import com.example.liquidweather.ui.WeatherOverlayScreen
  * 2) 위젯의 sourceBounds 위치에서 시작해
  * 3) Jetpack Compose 로 그린 유리 카드가 스프링으로 커지며 상세 화면이 됩니다.
  * 4) 카드를 다시 탭하거나 뒤로 가면 원래 위젯 크기로 줄어든 뒤 finish() 합니다.
+ *
+ * 카드 안에서 바로 새로고침할 수 있고, "도시 변경" 을 누르면 앱 화면이 열립니다.
  */
 class WeatherOverlayActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val cityKey = intent.getStringExtra(EXTRA_CITY_KEY) ?: WeatherPreferences.cityKey(this)
         val widgetWidthDp = intent.getFloatExtra(EXTRA_WIDGET_WIDTH_DP, 0f)
         val widgetHeightDp = intent.getFloatExtra(EXTRA_WIDGET_HEIGHT_DP, 0f)
         val widgetSize = if (widgetWidthDp > 0f && widgetHeightDp > 0f) {
@@ -62,12 +69,33 @@ class WeatherOverlayActivity : ComponentActivity() {
 
         setContent {
             LiquidWeatherTheme {
+                val context = LocalContext.current
+                var city by remember { mutableStateOf(WeatherPreferences.selectedCity(context)) }
+                // 열리는 순간에는 캐시(또는 예시) 값으로 바로 그리고, 실시간 값으로 곧바로 바꿉니다.
+                var weather by remember { mutableStateOf(WeatherRepository.quickSnapshot(context, city)) }
+                var refreshing by remember { mutableStateOf(false) }
+                var refreshTick by remember { mutableIntStateOf(0) }
+
+                LaunchedEffect(city.key, refreshTick) {
+                    refreshing = true
+                    weather = WeatherRepository.snapshot(context, city, force = refreshTick > 0)
+                    refreshing = false
+                }
+
                 WeatherOverlayScreen(
-                    // 시안과 동일한 샘플 데이터를 즉시 그립니다.
-                    // (실시간 API 를 쓰려면 WeatherRepository.snapshot() 을 produceState 로 감싸세요.)
-                    weather = remember(cityKey) { WeatherRepository.sampleSnapshot(cityKey) },
+                    weather = weather,
                     sourceBoundsPx = sourceBounds,
                     widgetSize = widgetSize,
+                    refreshing = refreshing,
+                    onRefresh = { refreshTick++ },
+                    onOpenApp = {
+                        startActivity(
+                            Intent(this@WeatherOverlayActivity, MainActivity::class.java).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                            },
+                        )
+                        finishWithoutTransition()
+                    },
                     onFinish = { finishWithoutTransition() },
                 )
             }

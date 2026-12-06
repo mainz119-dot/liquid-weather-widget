@@ -51,9 +51,9 @@ class WeatherGlanceWidget : GlanceAppWidget() {
     override val sizeMode: SizeMode = SizeMode.Exact
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val weather = runCatching { WeatherRepository.snapshot(context) }
-            .onFailure { Log.w(TAG, "날씨 데이터를 읽지 못해 샘플로 대체합니다.", it) }
-            .getOrElse { WeatherRepository.sampleSnapshot(WeatherPreferences.cityKey(context)) }
+        val weather = runCatching { WeatherRepository.snapshotForWidget(context) }
+            .onFailure { Log.w(TAG, "날씨 데이터를 읽지 못해 예시 값으로 대체합니다.", it) }
+            .getOrElse { WeatherRepository.sampleSnapshot(WeatherPreferences.selectedCity(context)) }
 
         provideContent {
             WeatherWidgetContent(context = context, weather = weather)
